@@ -100,37 +100,42 @@ const drawTag = (ctx, x, y, text, color) => {
   ctx.fillText(text, tx + w / 2, ty + h / 2 + 0.5);
 };
 
-const getCellColor = (mode, worm, spice, water, rock, clan) => {
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const mixRGB = (a, b, t) => [
+  a[0] + (b[0] - a[0]) * t,
+  a[1] + (b[1] - a[1]) * t,
+  a[2] + (b[2] - a[2]) * t,
+];
+
+const getSmoothCellRGB = (mode, worm, spice, water, rock, clan) => {
   if (mode === "worms") {
-    if (worm > 0.8) return "#C93221";
-    if (worm > 0.56) return "#E57327";
-    if (worm > 0.3) return "#925B28";
-    return "#4A331F";
+    let col = mixRGB([56, 38, 24], [146, 91, 40], clamp01(worm * 1.45));
+    if (worm > 0.42) col = mixRGB(col, [229, 115, 39], clamp01((worm - 0.42) / 0.34));
+    if (worm > 0.72) col = mixRGB(col, [198, 42, 30], clamp01((worm - 0.72) / 0.28));
+    return col;
   }
   if (mode === "clans") {
-    if (clan > 0.68) return "#7F1D3A";
-    if (clan > 0.44) return "#4C1D4B";
-    if (clan > 0.24) return "#27213B";
-    if (rock > 0.65) return "#1E3330";
-    return "#1A1412";
+    let col = mixRGB([26, 20, 18], [30, 51, 48], clamp01((rock - 0.4) * 1.6));
+    if (clan > 0.1) col = mixRGB(col, [58, 34, 72], clamp01((clan - 0.1) / 0.35));
+    if (clan > 0.4) col = mixRGB(col, [127, 29, 58], clamp01((clan - 0.4) / 0.42));
+    return col;
   }
   if (mode === "routes") {
-    if (worm > 0.8) return "#8F261A";
-    if (worm > 0.56) return "#9E4C1B";
-    if (rock > 0.62) return "#1E4239";
-    if (spice > 0.65) return "#7C5E1B";
-    if (clan > 0.62) return "#4B213A";
-    return "#2F2116";
+    let col = mixRGB([47, 33, 22], [30, 66, 57], clamp01((rock - 0.38) * 1.6));
+    if (spice > 0.35) col = mixRGB(col, [132, 98, 28], clamp01((spice - 0.35) / 0.45));
+    if (clan > 0.35) col = mixRGB(col, [86, 34, 64], clamp01((clan - 0.35) / 0.45));
+    if (worm > 0.42) col = mixRGB(col, [168, 76, 28], clamp01((worm - 0.42) / 0.36));
+    if (worm > 0.72) col = mixRGB(col, [148, 36, 24], clamp01((worm - 0.72) / 0.28));
+    return col;
   }
-  // Global map: crisp balanced tactical desert base so every pointer & route pops
-  if (worm > 0.8) return "#A92B1D";
-  if (worm > 0.56) return "#C25E1F";
-  if (worm > 0.32) return "#744922";
-  if (clan > 0.68) return "#5A2444";
-  if (spice > 0.68) return "#8B6920";
-  if (water > 0.68) return "#154A66";
-  if (rock > 0.7) return "#27473F";
-  return "#352518";
+  // Global map: silky smooth continuous Arrakis terrain & heat blending
+  let col = mixRGB([52, 36, 24], [39, 71, 63], clamp01((rock - 0.42) * 1.55));
+  if (water > 0.35) col = mixRGB(col, [21, 78, 108], clamp01((water - 0.35) / 0.45));
+  if (spice > 0.35) col = mixRGB(col, [148, 110, 32], clamp01((spice - 0.35) / 0.45));
+  if (clan > 0.38) col = mixRGB(col, [96, 36, 72], clamp01((clan - 0.38) / 0.42));
+  if (worm > 0.32) col = mixRGB(col, [168, 86, 32], clamp01((worm - 0.32) / 0.38));
+  if (worm > 0.68) col = mixRGB(col, [176, 44, 30], clamp01((worm - 0.68) / 0.32));
+  return col;
 };
 
 const TacticalCanvas = ({
@@ -141,17 +146,19 @@ const TacticalCanvas = ({
   selectedClanId = null,
   selectedWormId = null,
   selectedSpiceId = null,
+  onPointerClick = null,
   title = "100×100 Tactical Grid",
 }) => {
   const staticCanvasRef = useRef(null);
   const fxCanvasRef = useRef(null);
   const hoveredRef = useRef(null);
   const [hoveredCell, setHoveredCell] = useState(null);
+  const [hoveredPointer, setHoveredPointer] = useState(null);
 
   const MAP_PX = 500;
   const CELL_PX = MAP_PX / GRID_RES;
 
-  // Render static crisp 100×100 grid tiles
+  // Render smooth, blockless topographic terrain field
   useEffect(() => {
     const canvas = staticCanvasRef.current;
     if (!canvas) return;
@@ -161,29 +168,60 @@ const TacticalCanvas = ({
     const ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    ctx.fillStyle = "#140D09";
-    ctx.fillRect(0, 0, MAP_PX, MAP_PX);
+    // 1) Write continuous RGB field into a 100×100 offscreen canvas
+    const fieldCanvas = document.createElement("canvas");
+    fieldCanvas.width = GRID_RES;
+    fieldCanvas.height = GRID_RES;
+    const fCtx = fieldCanvas.getContext("2d");
+    const img = fCtx.createImageData(GRID_RES, GRID_RES);
+    const data = img.data;
 
-    const gap = 0.7;
     for (let y = 0; y < GRID_RES; y++) {
       for (let x = 0; x < GRID_RES; x++) {
         const idx = y * GRID_RES + x;
-        ctx.fillStyle = getCellColor(
-          mode,
-          world.wormRisk[idx],
-          world.spiceDensity[idx],
-          world.waterMap[idx],
-          world.rockShield[idx],
-          world.clanThreat[idx]
-        );
-        ctx.fillRect(x * CELL_PX + gap * 0.5, y * CELL_PX + gap * 0.5, CELL_PX - gap, CELL_PX - gap);
+        const p = idx * 4;
+        const worm = world.wormRisk[idx];
+        const spice = world.spiceDensity[idx];
+        const water = world.waterMap[idx];
+        const rock = world.rockShield[idx];
+        const clan = world.clanThreat[idx];
+        const rgb = getSmoothCellRGB(mode, worm, spice, water, rock, clan);
+
+        // Subtle topographic contour shading for organic dune relief
+        const elev = mode === "worms" ? worm : mode === "clans" ? clan : worm * 0.55 + rock * 0.45;
+        const band = Math.sin(elev * Math.PI * 10);
+        const contourShade = band > 0.92 ? 12 : band < -0.92 ? -8 : 0;
+
+        data[p] = Math.min(255, Math.max(0, Math.round(rgb[0] + contourShade)));
+        data[p + 1] = Math.min(255, Math.max(0, Math.round(rgb[1] + contourShade * 0.85)));
+        data[p + 2] = Math.min(255, Math.max(0, Math.round(rgb[2] + contourShade * 0.7)));
+        data[p + 3] = 255;
       }
     }
+    fCtx.putImageData(img, 0, 0);
 
-    // 10×10 macro-quadrant gridlines
-    ctx.strokeStyle = "rgba(245, 230, 211, 0.12)";
-    ctx.lineWidth = 0.8;
-    for (let g = 10; g < GRID_RES; g += 10) {
+    // 2) Upscale with high-quality smoothing + soft desert blur for a completely blockless look
+    ctx.fillStyle = "#140D09";
+    ctx.fillRect(0, 0, MAP_PX, MAP_PX);
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.filter = "blur(2.2px)";
+    ctx.drawImage(fieldCanvas, -4, -4, MAP_PX + 8, MAP_PX + 8);
+    ctx.filter = "none";
+    ctx.restore();
+
+    // Subtle soft radial vignette so the terrain blends into the frame
+    const vig = ctx.createRadialGradient(MAP_PX / 2, MAP_PX / 2, MAP_PX * 0.28, MAP_PX / 2, MAP_PX / 2, MAP_PX * 0.72);
+    vig.addColorStop(0, "rgba(0,0,0,0)");
+    vig.addColorStop(1, "rgba(10,7,5,0.42)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, MAP_PX, MAP_PX);
+
+    // Ultra-subtle quadrant guide lines (keeps tactical feel without blocky cells)
+    ctx.strokeStyle = "rgba(245, 230, 211, 0.08)";
+    ctx.lineWidth = 0.7;
+    for (let g = 25; g < GRID_RES; g += 25) {
       const p = g * CELL_PX;
       ctx.beginPath();
       ctx.moveTo(p, 0);
@@ -199,7 +237,7 @@ const TacticalCanvas = ({
     const hqPx = (CENTER[0] + 0.5) * CELL_PX;
     const hqPy = (CENTER[1] + 0.5) * CELL_PX;
     ctx.save();
-    ctx.strokeStyle = "rgba(255, 231, 163, 0.18)";
+    ctx.strokeStyle = "rgba(255, 231, 163, 0.16)";
     ctx.setLineDash([4, 6]);
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -459,10 +497,143 @@ const TacticalCanvas = ({
     };
   }, [world, mode, visibleRoutes, selectedRouteId, selectedClanId, selectedWormId, selectedSpiceId, CELL_PX]);
 
+  const findPointerHit = (mx, my) => {
+    const showWorms = mode === "global" || mode === "worms" || mode === "routes";
+    const showClans = mode === "global" || mode === "clans" || mode === "routes";
+    const showSpice = mode === "global" || mode === "routes";
+    const showWater = mode === "global";
+
+    const candidates = [];
+
+    // HQ always visible
+    candidates.push({
+      id: "HQ",
+      type: "HQ",
+      badge: "SIETCH HQ",
+      title: "Central Command Base",
+      color: "#FFE7A3",
+      px: (CENTER[0] + 0.5) * CELL_PX,
+      py: (CENTER[1] + 0.5) * CELL_PX,
+      r: 18,
+      coords: `(${CENTER[0]}, ${CENTER[1]})`,
+      rows: [
+        ["Population", `${world.population.total.toLocaleString()}`],
+        ["Morale", `${world.population.moralePct}%`],
+        ["Daily Water", `${world.population.dailyWaterUseL.toLocaleString()} L`],
+        ["Grid Danger", `${world.summary.dangerPct}%`],
+      ],
+    });
+
+    if (showSpice) {
+      world.spicePoints.forEach((sp) => {
+        const spRoutes = world.routes.filter((rt) => rt.spiceId === sp.id);
+        const best = spRoutes.find((r) => r.cls === "low") || spRoutes[0];
+        candidates.push({
+          id: sp.id,
+          type: "SPICE",
+          badge: "SPICE VEIN",
+          title: sp.id,
+          color: "#F7CC4F",
+          px: (sp.x + 0.5) * CELL_PX,
+          py: (sp.y + 0.5) * CELL_PX,
+          r: 17,
+          coords: `(${sp.x}, ${sp.y})`,
+          rows: [
+            ["Density", `${Math.round(sp.val * 100)}%`],
+            ["Est. Yield", best ? `${best.spiceKg} kg` : "—"],
+            ["Routes", `${spRoutes.length} mapped`],
+            ["Safest ETA", best ? `~${best.etaMin} min` : "—"],
+          ],
+        });
+      });
+    }
+
+    if (showWorms) {
+      world.worms.forEach((w) => {
+        candidates.push({
+          id: w.id,
+          type: "WORM",
+          badge: w.severity,
+          title: `${w.id} · ${w.name}`,
+          color: "#FF6B4A",
+          px: (w.x + 0.5) * CELL_PX,
+          py: (w.y + 0.5) * CELL_PX,
+          r: 18,
+          coords: `(${w.x}, ${w.y}) → (${w.tx}, ${w.ty})`,
+          rows: [
+            ["Length", `${w.lengthM} m`],
+            ["Heading", `${w.heading} · ${w.speedKmh} km/h`],
+            ["Intensity", `${Math.round(w.val * 100)}%`],
+            ["HQ ETA", `~${w.etaMin} min`],
+          ],
+          note: `Action: ${w.action}`,
+        });
+      });
+    }
+
+    if (showClans) {
+      world.clans.forEach((cl) => {
+        candidates.push({
+          id: cl.id,
+          type: "CLAN",
+          badge: cl.stance,
+          title: cl.name,
+          color: cl.color,
+          px: (cl.x + 0.5) * CELL_PX,
+          py: (cl.y + 0.5) * CELL_PX,
+          r: 18,
+          coords: `(${cl.x}, ${cl.y}) · ${cl.origin}`,
+          rows: [
+            ["Army", `${cl.army.toLocaleString()}`],
+            ["War Risk", `${cl.warChancePct}%`],
+            ["Our Win %", `${cl.winChancePct}%`],
+            ["ETA", `~${cl.etaHours}h`],
+          ],
+          note: cl.techTier,
+        });
+      });
+    }
+
+    if (showWater) {
+      world.waterPoints.forEach((wp) => {
+        const dist = Math.round(Math.hypot(wp.x - CENTER[0], wp.y - CENTER[1]));
+        candidates.push({
+          id: wp.id,
+          type: "WATER",
+          badge: "WATER BASIN",
+          title: wp.id,
+          color: "#38BDF8",
+          px: (wp.x + 0.5) * CELL_PX,
+          py: (wp.y + 0.5) * CELL_PX,
+          r: 17,
+          coords: `(${wp.x}, ${wp.y})`,
+          rows: [
+            ["Moisture", `${Math.round(wp.val * 100)}%`],
+            ["Distance HQ", `${dist} km`],
+          ],
+        });
+      });
+    }
+
+    let closest = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      const d = Math.hypot(mx - c.px, my - c.py);
+      if (d <= c.r && d < bestDist) {
+        bestDist = d;
+        closest = c;
+      }
+    }
+    return closest;
+  };
+
   const handlePointerMove = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const x = Math.min(GRID_RES - 1, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * GRID_RES)));
-    const y = Math.min(GRID_RES - 1, Math.max(0, Math.floor(((e.clientY - rect.top) / rect.height) * GRID_RES)));
+    const relX = (e.clientX - rect.left) / rect.width;
+    const relY = (e.clientY - rect.top) / rect.height;
+    const x = Math.min(GRID_RES - 1, Math.max(0, Math.floor(relX * GRID_RES)));
+    const y = Math.min(GRID_RES - 1, Math.max(0, Math.floor(relY * GRID_RES)));
     const idx = y * GRID_RES + x;
     const cell = {
       x,
@@ -474,11 +645,34 @@ const TacticalCanvas = ({
     };
     hoveredRef.current = cell;
     setHoveredCell(cell);
+
+    const hit = findPointerHit(relX * MAP_PX, relY * MAP_PX);
+    if (hit) {
+      setHoveredPointer({
+        ...hit,
+        pctX: (hit.px / MAP_PX) * 100,
+        pctY: (hit.py / MAP_PX) * 100,
+      });
+    } else {
+      setHoveredPointer(null);
+    }
   };
 
   const handlePointerLeave = () => {
     hoveredRef.current = null;
     setHoveredCell(null);
+    setHoveredPointer(null);
+  };
+
+  const handleMapClick = (e) => {
+    if (!onPointerClick) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const relX = (e.clientX - rect.left) / rect.width;
+    const relY = (e.clientY - rect.top) / rect.height;
+    const hit = findPointerHit(relX * MAP_PX, relY * MAP_PX);
+    if (hit) {
+      onPointerClick(hit);
+    }
   };
 
   return (
@@ -523,19 +717,59 @@ const TacticalCanvas = ({
           </div>
 
           <div
-            className="relative flex-1 aspect-square rounded-lg overflow-hidden border-2 border-[#3C2617] cursor-crosshair shadow-inner"
+            className={`relative flex-1 aspect-square rounded-lg overflow-hidden border-2 border-[#3C2617] shadow-inner ${
+              hoveredPointer ? "cursor-pointer" : "cursor-crosshair"
+            }`}
             onMouseMove={handlePointerMove}
             onMouseLeave={handlePointerLeave}
+            onClick={handleMapClick}
           >
             <canvas
               ref={staticCanvasRef}
               className="block w-full h-full"
-              style={{ imageRendering: "pixelated" }}
             />
             <canvas
               ref={fxCanvasRef}
               className="pointer-events-none absolute inset-0 w-full h-full"
             />
+            {hoveredPointer && (
+              <div
+                className="pointer-events-none absolute z-30 w-48 rounded-lg bg-[#140D09]/95 backdrop-blur-md border shadow-[0_12px_28px_rgba(0,0,0,0.85)] p-2.5 text-[10px] font-mono transition-all duration-75"
+                style={{
+                  borderColor: hoveredPointer.color,
+                  left: hoveredPointer.pctX > 55 ? undefined : `calc(${hoveredPointer.pctX}% + 12px)`,
+                  right: hoveredPointer.pctX > 55 ? `calc(${100 - hoveredPointer.pctX}% + 12px)` : undefined,
+                  top: hoveredPointer.pctY > 62 ? undefined : `calc(${hoveredPointer.pctY}% + 10px)`,
+                  bottom: hoveredPointer.pctY > 62 ? `calc(${100 - hoveredPointer.pctY}% + 10px)` : undefined,
+                }}
+              >
+                <div className="flex items-center justify-between gap-1.5 mb-1">
+                  <span
+                    className="px-1.5 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider text-black"
+                    style={{ backgroundColor: hoveredPointer.color }}
+                  >
+                    {hoveredPointer.badge}
+                  </span>
+                  <span className="text-[9px] text-[#B88252]">{hoveredPointer.coords}</span>
+                </div>
+                <div className="text-[11px] font-black text-[#F5E6D3] leading-tight mb-1.5">
+                  {hoveredPointer.title}
+                </div>
+                <div className="space-y-0.5 border-t border-[#9B683C]/25 pt-1.5">
+                  {hoveredPointer.rows.map(([label, val]) => (
+                    <div key={label} className="flex justify-between gap-2 text-[9px]">
+                      <span className="text-[#B88252]">{label}</span>
+                      <span className="font-bold text-[#F5E6D3]">{val}</span>
+                    </div>
+                  ))}
+                </div>
+                {hoveredPointer.note && (
+                  <div className="mt-1.5 pt-1 border-t border-[#9B683C]/20 text-[9px] text-[#FFE7A3]/90 leading-snug">
+                    {hoveredPointer.note}
+                  </div>
+                )}
+              </div>
+            )}
             <div className="pointer-events-none absolute top-1.5 left-1.5 w-4 h-4 border-t-2 border-l-2 border-[#F6C453]/80" />
             <div className="pointer-events-none absolute top-1.5 right-1.5 w-4 h-4 border-t-2 border-r-2 border-[#F6C453]/80" />
             <div className="pointer-events-none absolute bottom-1.5 left-1.5 w-4 h-4 border-b-2 border-l-2 border-[#3EC3E3]/80" />
@@ -558,7 +792,7 @@ const TacticalCanvas = ({
             </>
           ) : (
             <span className="text-[#B88252]/85">
-              Hover any of the 10,000 blocks to inspect Worm, Spice, Water &amp; Clan threat %
+              Hover any pointer (HQ, Worm, Clan, Spice, Water) for a detail popup
             </span>
           )}
         </div>

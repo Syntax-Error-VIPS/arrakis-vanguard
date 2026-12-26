@@ -14,15 +14,16 @@ const ControlsBar = ({
   return (
     <SandDustBlock dustIntensity={0.8} bleed={30} className="w-full">
     <div className="bg-obsidian rounded-xl border border-sandstone/50 p-4 z-40">
-      <div className="max-w-7xl mx-auto flex flex-wrap items-center gap-8">
+      <div className="max-w-7xl mx-auto flex flex-wrap items-center gap-4 sm:gap-8">
 
         {/* Harvest Intensity Slider */}
-        <div className="flex flex-col gap-1 min-w-[200px]">
+        <div className="flex flex-col gap-1 min-w-0 w-full sm:w-auto sm:min-w-[200px]">
           <div className="flex justify-between items-center">
-            <label className="text-[10px] font-bold text-ochre uppercase tracking-tighter">Harvest Intensity</label>
-            <span className="font-mono text-sm font-bold text-amber-600">{(intensity * 100).toFixed(0)}%</span>
+            <label htmlFor="harvest-intensity-slider" className="text-[10px] font-bold text-ochre uppercase tracking-tighter">Harvest Intensity</label>
+            <span className="font-mono tabular-nums text-sm font-bold text-amber-600">{(intensity * 100).toFixed(0)}%</span>
           </div>
           <input
+            id="harvest-intensity-slider"
             type="range"
             min="0"
             max="1"
@@ -68,7 +69,7 @@ const ControlsBar = ({
         </div>
 
         {/* Override Toggle */}
-        <div className="flex items-center gap-3 ml-auto">
+        <div className="flex items-center gap-3 sm:ml-auto">
           <div className="flex flex-col items-end">
             <span className="text-[10px] font-bold text-ochre uppercase tracking-tighter">Human Override</span>
             <span className={`text-[9px] font-bold ${override ? 'text-red-500' : 'text-green-500'}`}>

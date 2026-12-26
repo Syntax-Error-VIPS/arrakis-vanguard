@@ -28,11 +28,40 @@
   background-color: var(--bg);
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 body {
   margin: 0;
   background-color: var(--obsidian);
   color: var(--text);
   overflow-x: hidden;
+  scrollbar-color: rgba(155, 104, 60, 0.5) #120E0B;
+  scrollbar-width: thin;
+}
+
+* {
+  scrollbar-color: rgba(155, 104, 60, 0.45) #120E0B;
+  scrollbar-width: thin;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: #120E0B;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgba(155, 104, 60, 0.45);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(224, 122, 44, 0.7);
 }
 
 /* Ribbed Sandworm Arch / Dune-wave Motif */
@@ -68,6 +97,22 @@ body::before {
 @layer components {
   .sandstone-card {
     @apply bg-espresso border border-sandstone/20 rounded-lg p-4 shadow-lg transition-all duration-300;
+  }
+
+  .sandstone-tile {
+    background: linear-gradient(140deg, #C98F59 0%, #966135 52%, #4D3018 100%);
+    border-color: #D49B63;
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.55), inset 0 1px 2px rgba(255, 255, 255, 0.2);
+  }
+
+  .engraved-text {
+    color: #2A170B;
+    text-shadow: 0 1px 0 rgba(255, 226, 175, 0.36), 0 -1px 1px rgba(12, 6, 2, 0.45);
+  }
+
+  .engraved-sub {
+    color: #3A2110;
+    text-shadow: 0 1px 0 rgba(255, 226, 175, 0.26);
   }
 
   .glass-panel {
@@ -114,4 +159,10 @@ body::before {
 
 .worm-touch-tremor {
   animation: blockTremor 0.28s linear infinite;
+}
+
+/* Unlayered so it overrides Tailwind utility text-* classes on sandstone tiles */
+.sandstone-tile :is(p, span, h1, h2, h3, h4, b, strong, label):not(.bg-\[\#150E0A\] *):not(.bg-obsidian *):not([class*="bg-black"] *):not([class*="rounded-full"]):not([class*="bg-red-"]):not([class*="bg-amber-"]):not([class*="bg-emerald-"]):not([class*="bg-purple-"]):not([class*="bg-teal-"]):not([class*="bg-cyan-"]):not([class*="bg-yellow-"]) {
+  color: #2A170B !important;
+  text-shadow: 0 1px 0 rgba(255, 226, 175, 0.3);
 }

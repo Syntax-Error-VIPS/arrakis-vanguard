@@ -22,29 +22,75 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-export const getGridRisk = async (params) => {
-  if (USE_MOCK) return { data: contractFixtures.grid };
-  return api.get("/grid/risk", { params });
+const isValidObject = (d) => d !== null && typeof d === "object" && !Array.isArray(d);
+const isValidArray = (d) => Array.isArray(d);
+
+const safeRequest = async (fn, fallbackData, validate = isValidObject) => {
+  if (USE_MOCK) return { data: fallbackData, fallback: true };
+  try {
+    const res = await fn();
+    if (!validate(res?.data)) {
+      return { data: fallbackData, fallback: true };
+    }
+    return { ...res, fallback: false };
+  } catch {
+    return { data: fallbackData, fallback: true };
+  }
 };
 
-export const postRoutePlan = async (data) => {
-  if (USE_MOCK) return { data: contractFixtures.route_plan };
-  return api.post("/route/plan", data);
-};
+export const getGridRisk = async (params) =>
+  safeRequest(() => api.get("/grid/risk", { params }), contractFixtures.grid, isValidObject);
 
-export const getWaterForecast = async (params) => {
-  if (USE_MOCK) return { data: contractFixtures.water_forecast };
-  return api.get("/water/forecast", { params });
-};
+export const postRoutePlan = async (data) =>
+  safeRequest(() => api.post("/route/plan", data), contractFixtures.route_plan, isValidObject);
+
+export const getWaterForecast = async (params) =>
+  safeRequest(
+    () => api.get("/water/forecast", { params }),
+    contractFixtures.water_forecast,
+    (d) => isValidObject(d) && typeof d.days_left === "number"
+  );
 
 export const postDeliveriesVerify = async (data) => {
-  if (USE_MOCK) return { data: contractFixtures.delivery_verify };
-  return api.post("/deliveries/verify", data);
+  if (USE_MOCK) {
+    const mined = Number(data?.spice_mined) || 0;
+    const received = Number(data?.spice_received) || 0;
+    const discrepancy_pct = mined > 0 ? Number((((mined - received) / mined) * 100).toFixed(1)) : 0;
+    const status = Math.abs(discrepancy_pct) > 10 || !data?.route_ok ? "quarantined" : Math.abs(discrepancy_pct) > 3 ? "flagged" : "verified";
+    return {
+      data: {
+        ...data,
+        discrepancy_pct,
+        status,
+        reasons: Math.abs(discrepancy_pct) > 10 ? ["MISMATCH_EXCEEDS_TOLERANCE"] : [],
+      },
+      fallback: true,
+    };
+  }
+  try {
+    const res = await api.post("/deliveries/verify", data);
+    if (!isValidObject(res?.data) || !res.data.manifest_id) {
+      throw new Error("Invalid verification response");
+    }
+    return { ...res, fallback: false };
+  } catch {
+    const mined = Number(data?.spice_mined) || 0;
+    const received = Number(data?.spice_received) || 0;
+    const discrepancy_pct = mined > 0 ? Number((((mined - received) / mined) * 100).toFixed(1)) : 0;
+    const status = Math.abs(discrepancy_pct) > 10 || !data?.route_ok ? "quarantined" : Math.abs(discrepancy_pct) > 3 ? "flagged" : "verified";
+    return {
+      data: {
+        ...data,
+        discrepancy_pct,
+        status,
+        reasons: Math.abs(discrepancy_pct) > 10 ? ["MISMATCH_EXCEEDS_TOLERANCE"] : [],
+      },
+      fallback: true,
+    };
+  }
 };
 
-export const getDeliveries = async () => {
-  if (USE_MOCK) return { data: contractFixtures.deliveries_list };
-  return api.get("/deliveries");
-};
+export const getDeliveries = async () =>
+  safeRequest(() => api.get("/deliveries"), contractFixtures.deliveries_list, isValidArray);
 
 export default api;

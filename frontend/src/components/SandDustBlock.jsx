@@ -1,16 +1,18 @@
 import React, { useEffect, useRef, useCallback } from "react";
 
-const GOLD_PALETTE = [
-  "#FFE7A3",
-  "#F6C453",
-  "#E8A938",
-  "#E07A2C",
-  "#C58B58",
+const SAND_PALETTE = [
+  "#E5CDA8", // pale sun-bleached quartz grain
+  "#D8B48A", // light desert sand
+  "#C89B6C", // warm ochre grain
+  "#B68052", // Arrakis sandstone
+  "#9E6A40", // weathered sienna
+  "#82522E", // shaded dune sand
+  "#6C4326", // deep umber grit
 ];
 
 /**
- * Wraps any block/card so hovering sheds shimmering gold sand dust,
- * and incrementing `burstKey` triggers an immediate golden dust burst.
+ * Wraps any block/card so hovering sheds realistic matte desert sand grains,
+ * and incrementing `burstKey` triggers a dry sand burst.
  */
 const SandDustBlock = ({
   children,
@@ -35,7 +37,7 @@ const SandDustBlock = ({
   const spawnParticle = (originX, originY, options = {}) => {
     const w = sizeRef.current.w || 200;
     const h = sizeRef.current.h || 140;
-    const color = GOLD_PALETTE[Math.floor(Math.random() * GOLD_PALETTE.length)];
+    const color = SAND_PALETTE[Math.floor(Math.random() * SAND_PALETTE.length)];
     const x =
       originX !== undefined
         ? originX
@@ -44,18 +46,21 @@ const SandDustBlock = ({
       originY !== undefined
         ? originY
         : h * (0.35 + Math.random() * 0.65);
+    const isDustMote = Math.random() < 0.25;
 
     particlesRef.current.push({
       x,
       y,
-      vx: (Math.random() - 0.5) * (options.spreadX ?? 36) + (options.wind ?? 14),
-      vy: options.vy ?? (18 + Math.random() * 54),
-      size: options.size ?? (1.1 + Math.random() * 2.8),
+      vx: (Math.random() - 0.45) * (options.spreadX ?? 34) + (options.wind ?? 18),
+      vy: options.vy ?? (isDustMote ? 10 + Math.random() * 24 : 36 + Math.random() * 78),
+      size: options.size ?? (isDustMote ? 1.8 + Math.random() * 2.2 : 0.9 + Math.random() * 1.9),
+      stretch: isDustMote ? 1 : 0.7 + Math.random() * 0.85,
+      rot: Math.random() * Math.PI,
+      rotSpeed: (Math.random() - 0.5) * 6,
       life: 1,
-      decay: options.decay ?? (0.55 + Math.random() * 0.65),
+      decay: options.decay ?? (isDustMote ? 0.85 + Math.random() * 0.6 : 0.6 + Math.random() * 0.55),
       color,
-      twinkle: Math.random() * Math.PI * 2,
-      twinkleSpeed: 6 + Math.random() * 8,
+      isDustMote,
     });
   };
 
@@ -114,36 +119,41 @@ const SandDustBlock = ({
         particlesRef.current.splice(0, particlesRef.current.length - 140);
       }
 
-      // Update & draw particles
+      // Update & draw realistic matte sand grains
       const alive = [];
       for (let i = 0; i < particlesRef.current.length; i++) {
         const p = particlesRef.current[i];
-        p.vy += 68 * dt; // Gravity
-        p.vx *= 1 - 0.45 * dt; // Air drag
+        p.vy += (p.isDustMote ? 22 : 165) * dt; // Dry sand falls crisply, dust drifts
+        p.vx += (p.isDustMote ? 14 : 6) * dt; // Gentle desert breeze
+        p.vx *= 1 - 0.5 * dt;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
+        p.rot += p.rotSpeed * dt;
         p.life -= p.decay * dt;
-        p.twinkle += p.twinkleSpeed * dt;
 
         if (p.life <= 0) continue;
         alive.push(p);
 
-        const shimmer = 0.72 + 0.28 * Math.sin(p.twinkle);
-        const alpha = Math.max(0, p.life * shimmer);
+        const alpha = Math.max(0, p.life * (p.isDustMote ? 0.28 : 0.88));
         const drawX = p.x + bleed;
         const drawY = p.y + bleed;
-        const radius = Math.max(0.5, p.size * (0.45 + 0.55 * p.life));
+        const r = Math.max(0.55, p.size * (p.isDustMote ? 1.1 : 0.72 + 0.28 * p.life));
 
         ctx.globalAlpha = alpha;
         ctx.fillStyle = p.color;
-        ctx.shadowColor = p.color;
-        ctx.shadowBlur = 7;
-        ctx.beginPath();
-        ctx.arc(drawX, drawY, radius, 0, Math.PI * 2);
-        ctx.fill();
+        if (p.isDustMote) {
+          ctx.beginPath();
+          ctx.arc(drawX, drawY, r, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.save();
+          ctx.translate(drawX, drawY);
+          ctx.rotate(p.rot);
+          ctx.fillRect(-r, -r * p.stretch * 0.5, r * 2, r * p.stretch);
+          ctx.restore();
+        }
       }
       ctx.globalAlpha = 1;
-      ctx.shadowBlur = 0;
 
       particlesRef.current = alive;
 
