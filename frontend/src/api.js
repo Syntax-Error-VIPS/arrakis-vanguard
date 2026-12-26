@@ -3,8 +3,12 @@ import { contractFixtures } from "./mock/contractFixtures";
 
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === "true";
 
+// API base URL: VITE_API_BASE_URL overrides the default "/api".
+// E.g. set VITE_API_BASE_URL=http://localhost:8000/api for a remote backend.
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
+
 const api = axios.create({
-  baseURL: "/api",
+  baseURL: API_BASE_URL,
   headers: {
     "Content-Type": "application/json",
   },
