@@ -1,7 +1,9 @@
-# Environment / secrets
+# Environment files
 .env
 .env.*
 !.env.example
+
+# SQLite database files
 *.db
 *.sqlite
 *.sqlite3
@@ -15,7 +17,7 @@ venv/
 env/
 .pytest_cache/
 *.egg-info/
-backend/dist/
+dist/
 build/
 
 # Frontend
@@ -24,9 +26,10 @@ frontend/dist/
 frontend/.env.local
 frontend/.env.*.local
 
-# Misc
-incoming/
+# IDE and editor files
 .vscode/
 .idea/
+
+# OS files
 .DS_Store
 Thumbs.db
