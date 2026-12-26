@@ -2,30 +2,40 @@
 FastAPI Application — M4 Milestone
 Arrakis Vanguard Backend
 
-Provides all CONTRACT.md endpoints with:
-- CORS middleware
-- Auth (register/login)
-- Grid risk, route planning, water forecast (safe fallbacks for unmerged ML/routing)
-- Harvest simulation
-- Delivery verification (integrates checks.py)
-- Persistence of simulations, routes, deliveries
+Wires every CONTRACT.md endpoint to the real engine modules:
+- simulator (M1): deterministic seeded desert grids
+- ml_models  (M2): RandomForest worm-risk model + LinearRegression water runway
+- routing    (M3): A* route planning with bounded risk weights
+- checks     (M3 API lane): delivery sabotage-rule verification
+
+Plus auth (register/login), CORS, and persistence of simulations, routes,
+and deliveries (SQLite fallback when DATABASE_URL is unset; Supabase
+PostgreSQL when it is set — see config.py).
 """
 
 import os
 import sys
 import json
 from datetime import datetime
-from typing import Optional, List
+from typing import List
 
-from fastapi import FastAPI, Depends, HTTPException, Query, Header
+# Ensure both the repo root (for the `backend.` package) and the backend/
+# directory are importable. The engine lane (simulator/ml_models/routing)
+# imports its siblings as top-level modules (`from simulator import ...`),
+# so backend/ itself must be on sys.path — the same convention the test
+# suite in backend/tests/test_engine.py uses.
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
+for _p in (_REPO_ROOT, _BACKEND_DIR):
+    if _p not in sys.path:
+        sys.path.append(_p)
+
+from fastapi import FastAPI, Depends, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 
-# Ensure backend package importable
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 from backend.config import settings
-from backend.database import SessionLocal, Base, engine, get_db
+from backend.database import Base, engine, get_db
 from backend.models_db import User, Simulation, Route, Delivery
 from backend.schemas import (
     RegisterRequest, LoginRequest, AuthResponse,
@@ -38,9 +48,14 @@ from backend.schemas import (
 )
 from backend.auth import (
     register_user, authenticate_user, create_access_token,
-    get_current_user, verify_user_ownership,
+    get_current_user,
 )
 from backend.checks import check_delivery
+
+# Engine modules (feat/ml-routing lane)
+from simulator import generate_grid
+from ml_models import train_worm_risk_model, forecast_water_runway
+from routing import plan_route, RouteNotPossibleError
 
 
 # ─── App Setup ────────────────────────────────────────────────────────────────
@@ -51,85 +66,44 @@ app = FastAPI(
     version="1.0.0",
 )
 
+# CORS: comma-separated CORS_ORIGINS env var, default "*" for local dev.
+# allow_credentials is disabled so the "*" origin stays browser-legal.
+_CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_CORS_ORIGINS,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Create tables on startup (safe for SQLite fallback)
+# Create tables on startup (safe for SQLite fallback and Postgres)
 Base.metadata.create_all(bind=engine)
 
 
-# ─── Safe Fallback Stubs for Unmerged ML/Routing Modules ─────────────────────
+# ─── Engine access ────────────────────────────────────────────────────────────
 
-def _safe_ml_stub(name: str, **kwargs) -> dict:
-    """Fallback when an ML/routing module is not yet merged."""
-    return {
-        "status": "stub",
-        "message": f"{name} not available — using deterministic fallback",
-        "data": None,
-    }
+#: Process-wide worm-risk model, trained lazily once (deterministic, seeded).
+_WORM_MODEL = None
+_WORM_MODEL_FAILED = False
 
 
-def _grid_risk_fallback(harvest_intensity: float, preset: str) -> dict:
-    """Deterministic grid risk generator (matches CONTRACT.md shape)."""
-    cells = []
-    for y in range(20):
-        for x in range(20):
-            # Simple seeded-ish pattern based on coordinates
-            base_risk = (x + y) / 38.0
-            worm_risk = round(min(1.0, base_risk * (0.5 + harvest_intensity)), 2)
-            spice_density = round(0.3 + 0.4 * ((x * y) % 7) / 6.0, 2)
-            cells.append({"x": x, "y": y, "worm_risk": worm_risk, "spice_density": spice_density})
-    return {"grid_size": 20, "preset": preset, "cells": cells}
+def _get_worm_model():
+    """Return the trained M2 worm-risk model, or None if training failed.
 
-
-def _route_plan_fallback(plan: str, start: list, goal: list, harvest_intensity: float) -> dict:
-    """Deterministic A*-like path stub (straight-line interpolation)."""
-    sx, sy = start
-    gx, gy = goal
-    steps = 20
-    path = []
-    for i in range(steps + 1):
-        x = round(sx + (gx - sx) * i / steps)
-        y = round(sy + (gy - sy) * i / steps)
-        path.append([x, y])
-    # Deduplicate consecutive identical points
-    deduped = [path[0]]
-    for p in path[1:]:
-        if p != deduped[-1]:
-            deduped.append(p)
-    distance = round(abs(gx - sx) + abs(gy - sy), 1)
-    risk_score = round(0.25 + harvest_intensity * 0.3, 2)
-    water_cost = round(distance * 0.5, 1)
-    return {"plan": plan, "path": deduped, "distance": distance, "risk_score": risk_score, "water_cost": water_cost}
-
-
-def _water_forecast_fallback(cistern_liters: float, burn_rate: float) -> dict:
-    """Deterministic water forecast."""
-    days_left = round(cistern_liters / max(burn_rate, 1), 1)
-    if days_left < 3:
-        status = "critical"
-    elif days_left < 7:
-        status = "warning"
-    else:
-        status = "ok"
-    return {"cistern_liters": cistern_liters, "burn_rate": burn_rate, "days_left": days_left, "status": status}
-
-
-def _harvest_simulate_fallback(harvest_intensity: float, plan: str, preset: str, override: bool) -> dict:
-    """Deterministic harvest simulation."""
-    expected_spice = round(300 + harvest_intensity * 200 + (100 if override else 0), 1)
-    worm_risk_peak = round(min(1.0, 0.4 + harvest_intensity * 0.5 + (0.1 if preset == "worm_surge" else 0)), 2)
-    water_delta = round(-50 - harvest_intensity * 60, 1)
-    return {
-        "expected_spice": expected_spice,
-        "worm_risk_peak": worm_risk_peak,
-        "water_delta": water_delta,
-    }
+    A None model simply means routes are scored on the grid's own
+    ``worm_risk`` field instead of the RF prediction — the route engine
+    handles both (see routing.plan_route).
+    """
+    global _WORM_MODEL, _WORM_MODEL_FAILED
+    if _WORM_MODEL is not None or _WORM_MODEL_FAILED:
+        return _WORM_MODEL
+    try:
+        _WORM_MODEL = train_worm_risk_model(n_estimators=200)[0]
+    except Exception:
+        _WORM_MODEL_FAILED = True
+        _WORM_MODEL = None
+    return _WORM_MODEL
 
 
 # ─── Auth Endpoints ───────────────────────────────────────────────────────────
@@ -148,35 +122,45 @@ def login(req: LoginRequest, db: Session = Depends(get_db)):
     return AuthResponse(arrakis_id=user.arrakis_id, display_name=user.display_name, token=token)
 
 
-# ─── Grid Risk ────────────────────────────────────────────────────────────────
+# ─── Grid Risk (M1 simulator) ────────────────────────────────────────────────
 
 @app.get("/api/grid/risk", response_model=GridRiskResponse)
 def grid_risk(
     harvest_intensity: float = Query(0.6, ge=0.0, le=1.0),
     preset: str = Query("normal"),
-    db: Session = Depends(get_db),
 ):
-    # Try to import unmerged ML module; fall back to deterministic stub
     try:
-        from backend.ml_models import predict_grid_risk  # noqa: F401
-        # If available, use it (not yet merged, so this will likely fail)
-        data = _grid_risk_fallback(harvest_intensity, preset)
-    except ImportError:
-        data = _grid_risk_fallback(harvest_intensity, preset)
-
-    cells = [CellRisk(**c) for c in data["cells"]]
-    return GridRiskResponse(grid_size=data["grid_size"], preset=data["preset"], cells=cells)
+        grid = generate_grid(preset, seed=742, grid_size=20,
+                             harvest_intensity=harvest_intensity)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    cells = [CellRisk(**c) for c in grid.cells()]
+    return GridRiskResponse(grid_size=grid.grid_size, preset=grid.preset, cells=cells)
 
 
-# ─── Route Planning ───────────────────────────────────────────────────────────
+# ─── Route Planning (M3 routing on M1 grid, M2 risk model) ──────────────────
 
 @app.post("/api/route/plan", response_model=RoutePlanResponse)
 def route_plan(req: RoutePlanRequest, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     try:
-        from backend.routing import plan_route  # noqa: F401
-        data = _route_plan_fallback(req.plan, req.start, req.goal, req.harvest_intensity)
-    except ImportError:
-        data = _route_plan_fallback(req.plan, req.start, req.goal, req.harvest_intensity)
+        grid = generate_grid("normal", seed=742, grid_size=20,
+                             harvest_intensity=req.harvest_intensity)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    try:
+        data = plan_route(
+            grid,
+            req.plan,
+            req.start,
+            req.goal,
+            harvest_intensity=req.harvest_intensity,
+            risk_model=_get_worm_model(),
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RouteNotPossibleError as e:
+        raise HTTPException(status_code=409, detail=str(e))
 
     # Persist route
     route = Route(
@@ -204,26 +188,38 @@ def route_plan(req: RoutePlanRequest, db: Session = Depends(get_db), current_use
     )
 
 
-# ─── Water Forecast ───────────────────────────────────────────────────────────
+# ─── Water Forecast (M2 water-runway model) ──────────────────────────────────
 
 @app.get("/api/water/forecast", response_model=WaterForecastResponse)
 def water_forecast(
-    cistern_liters: float = Query(1200.0),
-    burn_rate: float = Query(180.0),
+    cistern_liters: float = Query(1200.0, ge=0.0),
+    burn_rate: float = Query(180.0, ge=0.0),
 ):
-    data = _water_forecast_fallback(cistern_liters, burn_rate)
+    try:
+        data = forecast_water_runway(cistern_liters, burn_rate)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     return WaterForecastResponse(**data)
 
 
-# ─── Harvest Simulation ───────────────────────────────────────────────────────
+# ─── Harvest Simulation (M1 grid -> simulated trade-off metrics) ────────────
 
 @app.post("/api/simulate/harvest", response_model=HarvestSimulateResponse)
 def simulate_harvest(req: HarvestSimulateRequest, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     try:
-        from backend.simulator import run_harvest_simulation  # noqa: F401
-        result = _harvest_simulate_fallback(req.harvest_intensity, req.plan, req.preset, req.override)
-    except ImportError:
-        result = _harvest_simulate_fallback(req.harvest_intensity, req.plan, req.preset, req.override)
+        grid = generate_grid(req.preset, seed=742, grid_size=20,
+                             harvest_intensity=req.harvest_intensity)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    # Simulated metrics assembled from engine output (synthetic data —
+    # ARCHITECTURE.md honesty rule; labelled as such in UI/docs).
+    spice_gain = float(grid.spice_density.mean()) * 1000.0
+    intensity_factor = 0.5 + 0.5 * req.harvest_intensity
+    override_bonus = 1.15 if req.override else 1.0
+    expected_spice = round(spice_gain * intensity_factor * override_bonus, 1)
+    worm_risk_peak = round(float(grid.worm_risk.max()), 3)
+    water_delta = round(-float(grid.burn_rate()), 1)  # cistern drawdown, L/day
 
     # Persist simulation
     sim = Simulation(
@@ -232,9 +228,9 @@ def simulate_harvest(req: HarvestSimulateRequest, db: Session = Depends(get_db),
         plan=req.plan,
         harvest_intensity=req.harvest_intensity,
         override_used=req.override,
-        expected_spice=result["expected_spice"],
-        worm_risk_peak=result["worm_risk_peak"],
-        water_delta=result["water_delta"],
+        expected_spice=expected_spice,
+        worm_risk_peak=worm_risk_peak,
+        water_delta=water_delta,
         created_at=datetime.utcnow(),
     )
     db.add(sim)
@@ -243,25 +239,28 @@ def simulate_harvest(req: HarvestSimulateRequest, db: Session = Depends(get_db),
 
     return HarvestSimulateResponse(
         run_id=sim.id,
-        expected_spice=result["expected_spice"],
-        worm_risk_peak=result["worm_risk_peak"],
-        water_delta=result["water_delta"],
+        expected_spice=expected_spice,
+        worm_risk_peak=worm_risk_peak,
+        water_delta=water_delta,
     )
 
 
-# ─── Delivery Verification ────────────────────────────────────────────────────
+# ─── Delivery Verification (M3 checks) ───────────────────────────────────────
 
 @app.post("/api/deliveries/verify", response_model=DeliveryVerifyResponse)
 def verify_delivery(req: DeliveryVerifyRequest, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    result = check_delivery(
-        db=db,
-        manifest_id=req.manifest_id,
-        crew_id=req.crew_id,
-        spice_mined=req.spice_mined,
-        spice_received=req.spice_received,
-        route_ok=req.route_ok,
-        current_user=current_user,
-    )
+    try:
+        result = check_delivery(
+            db=db,
+            manifest_id=req.manifest_id,
+            crew_id=req.crew_id,
+            spice_mined=req.spice_mined,
+            spice_received=req.spice_received,
+            route_ok=req.route_ok,
+            current_user=current_user,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     return DeliveryVerifyResponse(**result)
 
 

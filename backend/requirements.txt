@@ -6,3 +6,11 @@ python-dotenv>=1.0.0
 pydantic>=2.5.3
 passlib[bcrypt]>=1.7.4
 python-jose[cryptography]>=3.3.0
+
+# ML / routing / simulation engine (feat/ml-routing lane)
+numpy>=1.26
+pandas>=2.0
+scikit-learn>=1.4
+
+# Tests
+pytest>=8.0
