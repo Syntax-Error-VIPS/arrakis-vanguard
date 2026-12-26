@@ -34,17 +34,17 @@ export const postRoutePlan = async (data) => {
 
 export const getWaterForecast = async (params) => {
   if (USE_MOCK) return { data: contractFixtures.water_forecast };
-  return api.get("/water/forecast", { params });
+  return api.get("/api/water/forecast", { params });
 };
 
 export const postDeliveriesVerify = async (data) => {
   if (USE_MOCK) return { data: contractFixtures.delivery_verify };
-  return api.post("/deliveries/verify", data);
+  return api.post("/api/deliveries/verify", data);
 };
 
 export const getDeliveries = async () => {
   if (USE_MOCK) return { data: contractFixtures.deliveries_list };
-  return api.get("/deliveries");
+  return api.get("/api/deliveries");
 };
 
 export default api;
