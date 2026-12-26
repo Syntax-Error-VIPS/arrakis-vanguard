@@ -1,9 +1,6 @@
 import { useState, useEffect } from 'react'
 import ArrakisIdModal from './components/ArrakisIdModal'
-import ControlsBar from './components/ControlsBar'
-import GridCanvas from './components/GridCanvas'
-import WaterPanel from './components/WaterPanel'
-import DeliveriesPanel from './components/DeliveriesPanel'
+import HomeScreen from './components/HomeScreen'
 import { getGridRisk, postRoutePlan } from './api'
 
 function App() {
@@ -16,6 +13,10 @@ function App() {
 
   const [gridData, setGridData] = useState(null)
   const [routeData, setRouteData] = useState(null)
+
+  const handleIdSet = (id) => {
+    setArrakisId(id);
+  };
 
   useEffect(() => {
     if (!arrakisId) return;
@@ -36,71 +37,28 @@ function App() {
   }, [arrakisId, intensity, plan, preset]);
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
-      <ArrakisIdModal onIdSet={setArrakisId} />
+    <div className="min-h-screen bg-obsidian text-cream flex flex-col selection:bg-amber-600 selection:text-white relative">
+      <ArrakisIdModal onIdSet={handleIdSet} />
 
       {arrakisId && (
-        <>
-          <ControlsBar
-            intensity={intensity}
-            setIntensity={setIntensity}
-            plan={plan}
-            setPlan={setPlan}
-            preset={preset}
-            setPreset={setPreset}
-            override={override}
-            setOverride={setOverride}
-          />
-
-          <main className="flex-1 p-6 max-w-7xl mx-auto w-full">
-            <header className="mb-6 flex justify-between items-end">
-              <div>
-                <h1 className="text-3xl font-black text-gray-900 tracking-tight flex items-center gap-2">
-                  ARRAKIS <span className="text-amber-600">VANGUARD</span>
-                </h1>
-                <p className="text-gray-500 font-medium text-sm">Pulse Desert Intelligence • {arrakisId}</p>
-              </div>
-
-              {/* View Mode Toggle for Heatmap */}
-              <div className="flex bg-gray-200 p-1 rounded-lg border border-gray-300">
-                <button
-                  onClick={() => setViewMode('risk')}
-                  className={`px-3 py-1 text-xs font-bold rounded-md transition-all ${
-                    viewMode === 'risk' ? 'bg-red-600 text-white shadow-sm' : 'text-gray-600 hover:text-gray-900'
-                  }`}
-                >
-                  Worm Risk
-                </button>
-                <button
-                  onClick={() => setViewMode('spice')}
-                  className={`px-3 py-1 text-xs font-bold rounded-md transition-all ${
-                    viewMode === 'spice' ? 'bg-amber-600 text-white shadow-sm' : 'text-gray-600 hover:text-gray-900'
-                  }`}
-                >
-                  Spice Density
-                </button>
-              </div>
-            </header>
-
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* Canvas & Heatmap */}
-              <div className="lg:col-span-2">
-                <GridCanvas gridData={gridData} routeData={routeData} mode={viewMode} />
-              </div>
-
-              {/* Side Panels */}
-              <div className="space-y-6 flex flex-col">
-                <WaterPanel />
-                <DeliveriesPanel />
-              </div>
-            </div>
-          </main>
-        </>
+        <HomeScreen
+          gridData={gridData}
+          routeData={routeData}
+          viewMode={viewMode}
+          setViewMode={setViewMode}
+          intensity={intensity}
+          setIntensity={setIntensity}
+          plan={plan}
+          setPlan={setPlan}
+          preset={preset}
+          setPreset={setPreset}
+          override={override}
+          setOverride={setOverride}
+          arrakisId={arrakisId}
+        />
       )}
     </div>
   )
 }
 
 export default App
-
-

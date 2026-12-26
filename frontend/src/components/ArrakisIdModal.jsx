@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import SandDustBlock from "./SandDustBlock";
 
 const ArrakisIdModal = ({ onIdSet }) => {
   const [arrakisId, setArrakisId] = useState("");
@@ -32,7 +33,7 @@ const ArrakisIdModal = ({ onIdSet }) => {
       <div className="fixed top-4 right-4 z-50">
         <button
           onClick={handleSwitch}
-          className="bg-amber-100 hover:bg-amber-200 text-amber-900 px-3 py-1 rounded-full text-sm font-mono border border-amber-300 shadow-sm transition-colors"
+          className="bg-espresso hover:bg-black text-amber-500 px-3 py-1 rounded-full text-sm font-mono border border-sandstone shadow-sm transition-colors"
         >
           ID: {localStorage.getItem("arrakis_id")} 🔄
         </button>
@@ -41,15 +42,16 @@ const ArrakisIdModal = ({ onIdSet }) => {
   }
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[100] p-4">
-      <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-8 border border-amber-200">
-        <h2 className="text-2xl font-bold text-gray-900 mb-2">Identify Yourself</h2>
-        <p className="text-gray-600 mb-6 text-sm">
+    <div className="fixed inset-0 bg-obsidian/90 backdrop-blur-md flex items-center justify-center z-[100] p-4">
+      <SandDustBlock dustIntensity={1} bleed={48} className="max-w-md w-full">
+      <div className="bg-espresso rounded-xl shadow-2xl w-full p-8 border border-sandstone">
+        <h2 className="text-2xl font-bold text-cream mb-2">Identify Yourself</h2>
+        <p className="text-ochre mb-6 text-sm">
           Enter your unique Arrakis ID (e.g., SIETCH-742) to isolate your simulation data.
         </p>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">
+            <label className="block text-xs font-semibold text-ochre uppercase tracking-wider mb-1">
               Arrakis ID
             </label>
             <input
@@ -57,7 +59,7 @@ const ArrakisIdModal = ({ onIdSet }) => {
               value={arrakisId}
               onChange={(e) => setArrakisId(e.target.value)}
               placeholder="e.g. SIETCH-742"
-              className="w-full px-4 py-3 rounded-lg border border-gray-300 focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-none transition-all font-mono"
+              className="w-full px-4 py-3 rounded-lg bg-obsidian border border-sandstone text-cream focus:ring-2 focus:ring-amber-600 focus:border-amber-600 outline-none transition-all font-mono"
               required
             />
           </div>
@@ -69,6 +71,7 @@ const ArrakisIdModal = ({ onIdSet }) => {
           </button>
         </form>
       </div>
+      </SandDustBlock>
     </div>
   );
 };
