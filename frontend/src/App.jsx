@@ -2,8 +2,6 @@ import { useState, useEffect, useCallback } from 'react'
 import ArrakisIdModal from './components/ArrakisIdModal'
 import LoginPage from './components/LoginPage'
 import HomeScreen from './components/HomeScreen'
-import DeviceToggle from './components/DeviceToggle'
-import DeviceFrame from './components/DeviceFrame'
 import SandShatterOverlay from './components/SandShatterOverlay'
 import { getGridRisk, postRoutePlan } from './api'
 
@@ -50,7 +48,6 @@ const readSavedSession = () => {
 function App() {
   const [session, setSession] = useState(readSavedSession)
   const arrakisId = session?.arrakisId || ""
-  const [deviceView, setDeviceView] = useState('desktop')
   const [intensity, setIntensity] = useState(readSavedIntensity)
   const [plan, setPlan] = useState(readSavedPlan)
   const [preset, setPreset] = useState(readSavedPreset)
@@ -156,12 +153,6 @@ function App() {
     notify('Signed out of terminal.');
   };
 
-  const handleDeviceViewChange = (nextView) => {
-    if (nextView === deviceView) return;
-    triggerSandShatter();
-    setDeviceView(nextView);
-  };
-
   useEffect(() => {
     if (!arrakisId || isNotFound) return;
 
@@ -219,11 +210,7 @@ function App() {
 
   return (
     <div className="min-h-screen bg-obsidian text-cream flex flex-col selection:bg-amber-600 selection:text-white relative overflow-x-hidden">
-      <DeviceToggle view={deviceView} onChange={handleDeviceViewChange} />
-
-      {deviceView === "mobile" ? (
-        <DeviceFrame />
-      ) : !session ? (
+      {!session ? (
         <LoginPage onAuthSuccess={handleAuthSuccess} onSandTransition={triggerSandShatter} />
       ) : (
         <>

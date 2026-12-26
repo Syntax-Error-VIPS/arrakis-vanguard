@@ -4,7 +4,7 @@ const ArrakisIdModal = ({ arrakisId, clanName, clanColor, onLogout }) => {
   if (!arrakisId) return null;
 
   return (
-    <div className="fixed top-4 left-4 z-50 flex items-center gap-2">
+    <div className="fixed top-4 right-4 z-50 flex items-center gap-2">
       <div className="bg-[#241812]/95 backdrop-blur-sm text-[#F5E6D3] pl-3 pr-1.5 py-1 rounded-full text-xs font-mono border border-[#9B683C]/60 shadow-lg flex items-center gap-2">
         <span
           className="w-2 h-2 rounded-full shrink-0"
