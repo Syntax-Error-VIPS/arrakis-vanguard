@@ -643,11 +643,11 @@ const HomeScreen = ({
     setMobileMenuOpen(false);
   }, [activeTab, onSandTransition]);
 
-  // Desktop home places the title majestically inside (below) the arc;
+  // Desktop home places the title cleanly in the middle of the page inside the arc;
   // opening a page slides it smoothly upward to the default top header position.
   const titleInsideArch = !activeTab && !metrics.mobile;
   const titleOffsetY = titleInsideArch
-    ? Math.max(160, Math.round(metrics.cy - metrics.ry * 0.24))
+    ? Math.max(220, Math.round(metrics.cy - metrics.ry * 0.56))
     : 0;
 
   return (
@@ -679,7 +679,7 @@ const HomeScreen = ({
           <h1
             className={`font-bold tracking-[0.16em] uppercase leading-[0.95] drop-shadow-[0_6px_28px_rgba(224,122,44,0.28)] transition-all duration-[920ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
               titleInsideArch
-                ? "text-4xl sm:text-6xl md:text-7xl lg:text-[5.5rem]"
+                ? "text-3xl sm:text-5xl md:text-6xl lg:text-[4.25rem]"
                 : "text-3xl sm:text-5xl md:text-[3.4rem]"
             }`}
             style={{ fontFamily: "'Oswald', system-ui, sans-serif" }}
